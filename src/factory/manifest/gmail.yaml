@@ -65,7 +65,23 @@ operations:
         maps_to: id
       outputPath:
         type: string
-        description: "Local path to save the markdown file (workspace-relative; defaults to a slug from the message date and subject)"
+        description: "Local path for the saved file, relative to the workspace. On archive, a markdown file. On exportEml, a .eml file ('.eml' is added if missing). Defaults to a slug from the message date and subject."
+    defaults:
+      userId: me
+
+  exportEml:
+    type: action
+    description: "save an email as a byte-exact .eml file (the raw RFC 822 message, with all MIME parts and attachments) in the workspace. Read-only on the Gmail side."
+    resource: users.messages.get
+    params:
+      messageId:
+        type: string
+        description: "Email message ID"
+        required: true
+        maps_to: id
+      outputPath:
+        type: string
+        description: "Local path for the saved file, relative to the workspace. On archive, a markdown file. On exportEml, a .eml file ('.eml' is added if missing). Defaults to a slug from the message date and subject."
     defaults:
       userId: me
 

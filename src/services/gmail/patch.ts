@@ -57,6 +57,40 @@ function defaultArchiveFilename(messageId: string, dateHeader: string, subject: 
   return `${prefix}_${slugify(subject || 'message')}.md`;
 }
 
+/** A default .eml filename: "<YYYY-MM-DD>_<subject-slug>.eml", falling back to the id. */
+function defaultEmlFilename(messageId: string, dateHeader: string, subject: string): string {
+  const prefix = dateSlug(dateHeader) || messageId;
+  return `${prefix}_${slugify(subject || 'message')}.eml`;
+}
+
+/** Read one header from the top of a raw RFC 822 message (unfolds continuation lines). */
+function rawHeader(raw: Buffer, name: string): string {
+  const text = raw.toString('latin1');
+  const end = text.search(/\r?\n\r?\n/);
+  const head = (end === -1 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+  const re = new RegExp(`^${name}:[ \\t]*(.*)$`, 'im');
+  return decodeEncodedWords(re.exec(head)?.[1]?.trim() ?? '');
+}
+
+/** Decode RFC 2047 encoded-words (=?charset?B|Q?...?=) well enough for a filename slug. */
+function decodeEncodedWords(value: string): string {
+  return value
+    .replace(/(\?=)\s+(=\?)/g, '$1$2')
+    .replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_m, charset: string, enc: string, text: string) => {
+      const bytes = enc.toUpperCase() === 'B'
+        ? Buffer.from(text, 'base64')
+        : Buffer.from(
+          text.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))),
+          'latin1',
+        );
+      try {
+        return new TextDecoder(charset.toLowerCase()).decode(bytes);
+      } catch {
+        return bytes.toString('utf-8');
+      }
+    });
+}
+
 /** Format labels list — name, type, unread count. */
 function formatLabelList(data: unknown): HandlerResponse {
   const raw = data as Record<string, unknown>;
@@ -340,6 +374,52 @@ export const gmailPatch: ServicePatch = {
   },
 
   customHandlers: {
+    /**
+     * exportEml. Save one message as a byte-exact .eml file in the workspace.
+     * It asks Gmail for format: 'raw' (the full RFC 822 message, base64url), decodes
+     * it, and writes the bytes unchanged. Read-only on the Gmail side.
+     */
+    exportEml: async (params, account): Promise<HandlerResponse> => {
+      const messageId = requireString(params, 'messageId');
+
+      const data = await call('gmail', 'users.messages.get', {
+        userId: 'me',
+        id: messageId,
+        format: 'raw',
+      }, { account }) as Record<string, unknown>;
+
+      const rawB64 = typeof data.raw === 'string' ? data.raw : '';
+      if (!rawB64) throw new Error(`Gmail returned no raw content for message ${messageId}`);
+      const bytes = Buffer.from(rawB64, 'base64url');
+
+      const subject = rawHeader(bytes, 'Subject') || '(no subject)';
+      const date = rawHeader(bytes, 'Date');
+
+      let filename = params.outputPath
+        ? String(params.outputPath)
+        : defaultEmlFilename(messageId, date, subject);
+      if (!/\.eml$/i.test(filename)) filename += '.eml';
+
+      const wsStatus = await ensureWorkspaceDir();
+      if (!wsStatus.valid) throw new Error(`Workspace invalid: ${wsStatus.warning}`);
+      const outputPath = resolveWorkspacePath(filename);
+      await verifyPathSafety(outputPath);
+      await mkdir(dirname(outputPath), { recursive: true });
+      await writeFile(outputPath, bytes);
+
+      return {
+        text: `Exported message to **${filename}** (${bytes.length} bytes)\n\n**Message ID:** ${messageId}\n**Path:** ${outputPath}`,
+        refs: {
+          messageId,
+          filename,
+          path: outputPath,
+          size: bytes.length,
+          subject,
+          date,
+        },
+      };
+    },
+
     /**
      * Archive. Save one message's headers + plain-text body to a markdown file in the
      * workspace. A LOCAL archive — it reads the message and writes a file, and never
