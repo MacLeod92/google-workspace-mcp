@@ -99,6 +99,16 @@ export const draftOnlyEmail: SafetyPolicy = {
   description: 'Block outbound email — agents can read and save drafts but not send',
   applies: (service) => service === 'gmail',
   evaluate: (_args, ctx) => {
+    // sendDraft has no draft-saving mode: it sends a draft that already exists. It is
+    // blocked unconditionally, so `draft: true` cannot wave it through. Without this
+    // entry "save a draft, then send the draft" would get round the whole policy (ADR-203).
+    if (ctx.operation === 'sendDraft') {
+      return {
+        action: 'block',
+        reason: `Operation 'sendDraft' is blocked by draft-only email policy: it sends mail. ` +
+          `The draft is saved; the user can review and send it from Gmail.`,
+      };
+    }
     const blocked = ['send', 'reply', 'replyAll', 'forward'];
     // The exact test the Gmail handlers use to choose users.drafts.create over
     // users.messages.send. A queue `$N` reference arrives as the string 'true'. Anything

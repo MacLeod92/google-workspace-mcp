@@ -36,7 +36,7 @@ export interface SendOptions {
 }
 
 /** Read workspace attachments, fenced by our own path safety check. */
-async function loadAttachments(names: string[]): Promise<MimeAttachment[]> {
+export async function loadAttachments(names: string[]): Promise<MimeAttachment[]> {
   const parts = await Promise.all(names.map(async (name) => {
     const filePath = resolveWorkspacePath(name);
     await verifyPathSafety(filePath);          // the workspace fence — attachments cannot escape it

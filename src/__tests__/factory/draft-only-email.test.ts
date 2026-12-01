@@ -89,6 +89,30 @@ describe('draft-only-email lets drafts through and nothing else (#214)', () => {
     expect(mockUpload).not.toHaveBeenCalled();
   });
 
+  it('sendDraft is refused whatever its params say, before Google is called', async () => {
+    // sendDraft has no draft-saving mode. If `draft: true` could wave it through,
+    // "save a draft, then send the draft" would get round the whole policy (ADR-203).
+    for (const extra of [{}, { draft: true }, { draft: 'true' }]) {
+      const result = await gmail()({ operation: 'sendDraft', email: 'u@t.com', draftId: 'r-1', ...extra });
+      expect(result.refs?.blocked, `sendDraft ${JSON.stringify(extra)}`).toBe(true);
+      expect(result.text).toContain('sendDraft');
+    }
+    expect(mockCall).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('getDraft and updateDraft never send, so the policy lets them through', async () => {
+    mockCall.mockResolvedValue({ id: 'r-1', message: { id: 'm-1', threadId: 't-1', payload: { headers: [] } } });
+    mockUpload.mockResolvedValue({ id: 'r-1' });
+
+    const read = await gmail()({ operation: 'getDraft', email: 'u@t.com', draftId: 'r-1' });
+    expect(read.refs?.blocked).toBeUndefined();
+
+    const edit = await gmail()({ operation: 'updateDraft', email: 'u@t.com', draftId: 'r-1', subject: 'New' });
+    expect(edit.refs?.blocked).toBeUndefined();
+    expect(mockUpload.mock.calls[0][1]).toBe('users.drafts.update');
+  });
+
   it('a draft flag that arrives as a $N reference in a queue still saves a draft', async () => {
     // Queue references stringify: a boolean true in an earlier result becomes 'true'.
     const handlers = {
