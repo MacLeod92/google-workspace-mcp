@@ -22,6 +22,7 @@ import {
 } from './filters.js';
 import { handlePreviewModifyMatching, handleModifyMatching } from './modify-matching.js';
 import { sendMail, replyMail, forwardMail } from './mail.js';
+import { handleGetDraft, handleUpdateDraft, handleSendDraft } from './drafts.js';
 import type { ServicePatch, PatchContext } from '../../factory/types.js';
 import type { HandlerResponse } from '../../server/formatting/markdown.js';
 
@@ -549,6 +550,12 @@ export const gmailPatch: ServicePatch = {
         refs: { draftId, deleted: true },
       };
     },
+
+    // Drafts by DRAFT id: read, change, send (drafts.ts). sendDraft is outbound mail and
+    // the draft-only-email policy blocks it.
+    getDraft: handleGetDraft,
+    updateDraft: handleUpdateDraft,
+    sendDraft: handleSendDraft,
 
     reply: async (params, account): Promise<HandlerResponse> => {
       const messageId = requireString(params, 'messageId');
