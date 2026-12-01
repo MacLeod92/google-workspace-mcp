@@ -110,6 +110,10 @@ operations:
       timeZone:
         type: string
         description: "IANA time zone of start and end for a timed event, such as Europe/Amsterdam. Required when `recurrence` is set on a timed event, because Google expands the rule in that zone; otherwise optional (without it, start and end carry their own UTC offset). Ignored for all-day events."
+      sendUpdates:
+        type: string
+        description: "Who gets an email about this change: all (default, every guest gets the invite, update or cancellation), externalOnly (only guests outside your Google Workspace domain), or none (no emails; guests see the change only if it reaches their calendar)."
+        enum: [all, externalOnly, none]
 
   quickAdd:
     type: action
@@ -171,6 +175,10 @@ operations:
       timeZone:
         type: string
         description: "IANA time zone of start and end for a timed event, such as Europe/Amsterdam. Required when `recurrence` is set on a timed event, because Google expands the rule in that zone; otherwise optional (without it, start and end carry their own UTC offset). Ignored for all-day events."
+      sendUpdates:
+        type: string
+        description: "Who gets an email about this change: all (default, every guest gets the invite, update or cancellation), externalOnly (only guests outside your Google Workspace domain), or none (no emails; guests see the change only if it reaches their calendar)."
+        enum: [all, externalOnly, none]
     defaults:
       calendarId: primary
 
@@ -186,6 +194,10 @@ operations:
         type: string
         description: "Event ID"
         required: true
+      sendUpdates:
+        type: string
+        description: "Who gets an email about this change: all (default, every guest gets the invite, update or cancellation), externalOnly (only guests outside your Google Workspace domain), or none (no emails; guests see the change only if it reaches their calendar)."
+        enum: [all, externalOnly, none]
     defaults:
       calendarId: primary
 
