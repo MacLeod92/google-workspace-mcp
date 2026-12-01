@@ -213,6 +213,7 @@ async function removeMeetLink(
   eventId: string,
   changes: Record<string, unknown>,
   account: string,
+  sendUpdates: SendUpdates,
 ): Promise<Record<string, unknown>> {
   const existing = await call('calendar', 'events.get',
     { calendarId, eventId }, { account }) as Record<string, unknown>;
@@ -224,9 +225,27 @@ async function removeMeetLink(
     calendarId,
     eventId,
     conferenceDataVersion: 1,
+    sendUpdates,
     ...preserved,
     ...changes,
   }, { account }) as Record<string, unknown>;
+}
+
+/**
+ * Who Google emails about an event write. Google's own default, when the parameter is
+ * missing, is to email nobody: guests got no invite, update or cancellation. The default
+ * here is 'all', the same as Google Calendar's UI and the claude.ai connector.
+ */
+const SEND_UPDATES = ['all', 'externalOnly', 'none'] as const;
+type SendUpdates = typeof SEND_UPDATES[number];
+
+function sendUpdatesOf(params: Record<string, unknown>): SendUpdates {
+  if (!isGiven(params.sendUpdates)) return 'all';
+  const value = String(params.sendUpdates);
+  if (!(SEND_UPDATES as readonly string[]).includes(value)) {
+    throw new Error(`sendUpdates must be one of ${SEND_UPDATES.join(', ')}; got '${value}'`);
+  }
+  return value as SendUpdates;
 }
 
 export const calendarPatch: ServicePatch = {
@@ -387,7 +406,8 @@ export const calendarPatch: ServicePatch = {
 
       // Attendees are an ARRAY OF OBJECTS in the event body, not a repeated scalar.
       // All-day events use `date` (YYYY-MM-DD); timed ones use `dateTime` (RFC 3339).
-      const body: Record<string, unknown> = { calendarId, summary };
+      const sendUpdates = sendUpdatesOf(params);
+      const body: Record<string, unknown> = { calendarId, summary, sendUpdates };
       if (allDay) {
         body.start = { date: allDayDate(start) };
         // The Calendar API's all-day end date is EXCLUSIVE — one day after the
@@ -447,7 +467,8 @@ export const calendarPatch: ServicePatch = {
     delete: async (params, account): Promise<HandlerResponse> => {
       const eventId = requireString(params, 'eventId');
       const calendarId = (params.calendarId as string) || 'primary';
-      await call('calendar', 'events.delete', { calendarId, eventId }, { account });
+      const sendUpdates = sendUpdatesOf(params);
+      await call('calendar', 'events.delete', { calendarId, eventId, sendUpdates }, { account });
       return {
         text: `Event deleted: ${eventId}`,
         refs: { eventId, status: 'deleted' },
@@ -587,7 +608,8 @@ export const calendarPatch: ServicePatch = {
       }
 
       // Build --params: note the conferenceDataVersion=1 requirement when creating a Meet link.
-      const queryParams: Record<string, unknown> = { calendarId, eventId };
+      const sendUpdates = sendUpdatesOf(params);
+      const queryParams: Record<string, unknown> = { calendarId, eventId, sendUpdates };
 
       // Optional Meet link.
       //
@@ -631,7 +653,7 @@ export const calendarPatch: ServicePatch = {
       }
 
       const data = removingMeet
-        ? await removeMeetLink(calendarId, eventId, body, account)
+        ? await removeMeetLink(calendarId, eventId, body, account, sendUpdates)
         : await call('calendar', 'events.patch', {
           ...queryParams,
           ...body,

@@ -606,7 +606,7 @@ describe('calendarPatch', () => {
       expect(service).toBe('calendar');
       expect(resourcePath).toBe('events.patch');
       expect(options).toMatchObject({ account: 'user@test.com' });
-      expect(params).toEqual({ calendarId: 'primary', eventId: 'evt-1', summary: 'New title' });
+      expect(params).toEqual({ calendarId: 'primary', eventId: 'evt-1', sendUpdates: 'all', summary: 'New title' });
 
       // The manifest-driven path would have sent an empty body and Google would
       // have returned 200 without applying anything. Assert the split explicitly.
@@ -879,13 +879,78 @@ describe('calendarPatch', () => {
       expect(mockCall).toHaveBeenCalledWith(
         'calendar',
         'events.delete',
-        { calendarId: 'primary', eventId: 'evt-1' },
+        { calendarId: 'primary', eventId: 'evt-1', sendUpdates: 'all' },
         expect.objectContaining({ account: 'user@test.com' }),
       );
       expect(result.text).toContain('Event deleted: evt-1');
       expect(result.refs.status).toBe('deleted');
     });
   });
+  describe('sendUpdates (who Google emails)', () => {
+    // Without sendUpdates, Google emails nobody: a guest got no invite, update or
+    // cancellation. These assert the parameter lands in the QUERY string, which is
+    // where events.insert, events.patch, events.update and events.delete read it.
+
+    it('create emails every guest by default', async () => {
+      mockCall.mockResolvedValue(calendarInsertResponse);
+      await calendarPatch.customHandlers!.create(
+        { summary: 'Lesson', start: '2026-05-01T10:00:00Z', end: '2026-05-01T11:00:00Z', attendees: 'student@example.com' },
+        'user@test.com',
+      );
+      const request = await requestFor('calendar', 'events.insert', mockCall.mock.calls[0][2]);
+      expect(queryOf(request).sendUpdates).toBe('all');
+      expect(request.body).not.toHaveProperty('sendUpdates');
+    });
+
+    it('create passes an explicit choice through', async () => {
+      mockCall.mockResolvedValue(calendarInsertResponse);
+      await calendarPatch.customHandlers!.create(
+        { summary: 'Lesson', start: 'X', end: 'Y', sendUpdates: 'none' },
+        'user@test.com',
+      );
+      const request = await requestFor('calendar', 'events.insert', mockCall.mock.calls[0][2]);
+      expect(queryOf(request).sendUpdates).toBe('none');
+    });
+
+    it('update sends the change to guests by default', async () => {
+      mockCall.mockResolvedValue({ id: 'evt-1', summary: 'Moved' });
+      await calendarPatch.customHandlers!.update(
+        { eventId: 'evt-1', start: '2026-05-01T12:00:00Z', end: '2026-05-01T13:00:00Z' },
+        'user@test.com',
+      );
+      const request = await requestFor('calendar', 'events.patch', mockCall.mock.calls[0][2]);
+      expect(queryOf(request).sendUpdates).toBe('all');
+    });
+
+    it('update that removes a Meet link (events.update path) still carries sendUpdates', async () => {
+      mockCall
+        .mockResolvedValueOnce({ id: 'evt-1', summary: 'S', start: {}, end: {} })
+        .mockResolvedValueOnce({ id: 'evt-1', summary: 'S' });
+      await calendarPatch.customHandlers!.update(
+        { eventId: 'evt-1', meet: false, sendUpdates: 'externalOnly' },
+        'user@test.com',
+      );
+      const [, resourcePath, params] = mockCall.mock.calls[1];
+      expect(resourcePath).toBe('events.update');
+      const request = await requestFor('calendar', 'events.update', params);
+      expect(queryOf(request).sendUpdates).toBe('externalOnly');
+    });
+
+    it('delete passes an explicit choice through', async () => {
+      mockCall.mockResolvedValue({});
+      await calendarPatch.customHandlers!.delete({ eventId: 'evt-1', sendUpdates: 'none' }, 'user@test.com');
+      const request = await requestFor('calendar', 'events.delete', mockCall.mock.calls[0][2]);
+      expect(queryOf(request).sendUpdates).toBe('none');
+    });
+
+    it('rejects an unknown value before calling Google', async () => {
+      await expect(
+        calendarPatch.customHandlers!.delete({ eventId: 'evt-1', sendUpdates: 'everyone' }, 'user@test.com'),
+      ).rejects.toThrow('sendUpdates must be one of all, externalOnly, none');
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+  });
+
   describe('colour, recurrence and time zone', () => {
     // events.insert / events.patch accept `colorId`, `recurrence` and a per-end
     // `timeZone`; the tool used to drop all three. Asserted on what Google is sent.
