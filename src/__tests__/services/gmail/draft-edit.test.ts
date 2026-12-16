@@ -61,6 +61,8 @@ describe('getDraft', () => {
     expect(mockCall).toHaveBeenCalledWith('gmail', 'users.drafts.get',
       { userId: 'me', id: 'r-1', format: 'full' }, expect.objectContaining({ account: 'me@test.com' }));
     expect(result.text).toContain('**Draft ID:** r-1');
+    expect(result.text).toContain('**Message ID:** m-1');
+    expect(result.text).toContain('**Thread ID:** t-1');
     expect(result.text).toContain('student@test.com');
     expect(result.text).toContain('See you Tuesday.');
     expect(result.refs).toMatchObject({ draftId: 'r-1', messageId: 'm-1', threadId: 't-1' });

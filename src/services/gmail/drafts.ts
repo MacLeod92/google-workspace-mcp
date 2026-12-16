@@ -52,8 +52,11 @@ export async function handleGetDraft(params: Record<string, unknown>, account: s
   const { message } = await fetchDraft(draftId, account);
   const bodyFormat = (params.bodyFormat as EmailBodyFormat | undefined) ?? 'plain';
   const detail = formatEmailDetail(message, { bodyFormat });
+  // The thread id lets a caller confirm that a reply draft is in the right thread.
+  const ids = `**Draft ID:** ${draftId}\n**Message ID:** ${String(message.id ?? '')}` +
+    `\n**Thread ID:** ${String(message.threadId ?? '')}`;
   return {
-    text: `**Draft ID:** ${draftId}\n\n${detail.text}`,
+    text: `${ids}\n\n${detail.text}`,
     refs: {
       ...detail.refs,
       draftId,
