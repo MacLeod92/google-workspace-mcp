@@ -91,7 +91,7 @@ operations:
     params:
       to:
         type: string
-        description: "Recipient email(s), comma-separated"
+        description: "Recipient email(s), comma-separated. On `reply` and `replyAll`, optional: replaces the computed To recipients (on `replyAll`, those move to Cc)."
         required: true
       subject:
         type: string
@@ -106,7 +106,7 @@ operations:
         description: "Sender email or RFC 2822 mailbox for a verified Gmail Send As alias"
       cc:
         type: string
-        description: "CC email(s), comma-separated. On `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
+        description: "CC email(s), comma-separated. On `reply` and `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
       bcc:
         type: string
         description: "BCC email(s), comma-separated"
@@ -128,6 +128,12 @@ operations:
         type: string
         description: "Email message ID"
         required: true
+      to:
+        type: string
+        description: "Recipient email(s), comma-separated. On `reply` and `replyAll`, optional: replaces the computed To recipients (on `replyAll`, those move to Cc)."
+      cc:
+        type: string
+        description: "CC email(s), comma-separated. On `reply` and `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
       body:
         type: string
         description: "Email body text. On `forward`, an optional note prepended ABOVE the forwarded message."
@@ -150,13 +156,16 @@ operations:
         type: string
         description: "Email message ID"
         required: true
+      to:
+        type: string
+        description: "Recipient email(s), comma-separated. On `reply` and `replyAll`, optional: replaces the computed To recipients (on `replyAll`, those move to Cc)."
       body:
         type: string
         description: "Email body text. On `forward`, an optional note prepended ABOVE the forwarded message."
         required: true
       cc:
         type: string
-        description: "CC email(s), comma-separated. On `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
+        description: "CC email(s), comma-separated. On `reply` and `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
       attachments:
         type: string
         description: "Workspace filenames to attach, comma-separated (files must exist in workspace via manage_workspace). Creates draft when present."
@@ -177,7 +186,7 @@ operations:
         required: true
       to:
         type: string
-        description: "Recipient email(s), comma-separated"
+        description: "Recipient email(s), comma-separated. On `reply` and `replyAll`, optional: replaces the computed To recipients (on `replyAll`, those move to Cc)."
         required: true
       body:
         type: string

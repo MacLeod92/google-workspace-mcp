@@ -647,6 +647,8 @@ export const gmailPatch: ServicePatch = {
 
       const data = await replyMail(account, {
         messageId, body,
+        to: params.to ? String(params.to) : undefined,
+        cc: params.cc ? String(params.cc) : undefined,
         html: params.html === true || params.html === 'true',
         attachments: attachmentNames,
         draft: draft || attachmentNames.length > 0,
@@ -679,6 +681,7 @@ export const gmailPatch: ServicePatch = {
       const data = await replyMail(account, {
         messageId, body,
         all: true,                                    // <- the only difference from reply
+        to: params.to ? String(params.to) : undefined,
         cc: params.cc ? String(params.cc) : undefined,
         html: params.html === true || params.html === 'true',
         attachments: attachmentNames,
