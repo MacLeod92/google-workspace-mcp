@@ -283,7 +283,9 @@ export async function replyMail(account: string, opts: ReplyOptions): Promise<Re
     references: references || undefined,
   });
 
-  return deliver(message, account, opts.draft === true, original.threadId);
+  const data = await deliver(message, account, opts.draft === true, original.threadId);
+  // The caller compares the two thread ids to confirm the reply threaded.
+  return { ...data, originalThreadId: original.threadId };
 }
 
 export interface ForwardOptions {
