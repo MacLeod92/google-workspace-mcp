@@ -322,10 +322,10 @@ operations:
         maps_to: id
       to:
         type: string
-        description: "Recipient email(s), comma-separated"
+        description: "Recipient email(s), comma-separated. On `reply` and `replyAll`, optional: replaces the computed To recipients (on `replyAll`, those move to Cc)."
       cc:
         type: string
-        description: "CC email(s), comma-separated. On `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
+        description: "CC email(s), comma-separated. On `reply` and `replyAll` these are ADDITIONAL — they do not replace the recipients already on the thread."
       bcc:
         type: string
         description: "BCC email(s), comma-separated"
