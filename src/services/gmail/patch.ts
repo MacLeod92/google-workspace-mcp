@@ -298,6 +298,45 @@ function formatIdList(data: unknown): HandlerResponse {
   };
 }
 
+/**
+ * The result of a reply or reply-all. It shows the new message's threadId and
+ * the original message's threadId, so the caller can confirm the threading.
+ * A draft create returns `{ id, message: { id, threadId } }`. A send returns
+ * `{ id, threadId }`.
+ */
+function replyResult(
+  kind: 'reply' | 'reply-all',
+  data: Record<string, unknown>,
+  messageId: string,
+  attachNote?: string,
+  attachments?: string[],
+): HandlerResponse {
+  const draftMessage = data.message as { id?: string; threadId?: string } | undefined;
+  const isDraft = attachNote !== undefined;
+  const threadId = (isDraft ? draftMessage?.threadId : data.threadId) as string | undefined;
+  const originalThreadId = data.originalThreadId as string | undefined;
+  const threaded = threadId !== undefined && threadId === originalThreadId;
+  const threadLines =
+    `\n**Thread ID:** ${threadId ?? 'not returned'}` +
+    `\n**Original thread ID:** ${originalThreadId ?? 'unknown'}` +
+    `\n**Threaded:** ${threaded ? 'yes (the IDs match)' : 'NOT CONFIRMED (the IDs do not match)'}`;
+  const label = kind === 'reply' ? 'reply' : 'reply-all';
+  const common = { id: data.id, threadId, originalThreadId, threaded, messageId };
+
+  if (isDraft) {
+    return {
+      text: `Draft ${label} created.\n\n**Draft ID:** ${data.id}` +
+        (draftMessage?.id ? `\n**Draft message ID:** ${draftMessage.id}` : '') +
+        `${threadLines}${attachNote}`,
+      refs: { ...common, draftId: data.id, draftMessageId: draftMessage?.id, attachments, isDraft: true },
+    };
+  }
+  return {
+    text: `${label === 'reply' ? 'Reply' : 'Reply-all'} sent.\n\n**Message ID:** ${data.id}${threadLines}`,
+    refs: common,
+  };
+}
+
 export const gmailPatch: ServicePatch = {
   beforeExecute: {
     // An ids-only page costs one call however long it is, so it pages at the API's own
@@ -658,16 +697,10 @@ export const gmailPatch: ServicePatch = {
         : '';
 
       if (draft || attachmentNames.length > 0) {
-        return {
-          text: `Draft reply created.\n\n**Draft ID:** ${data.id}${attachNote}`,
-          refs: { id: data.id, draftId: data.id, messageId, attachments: attachmentNames, isDraft: true },
-        };
+        return replyResult('reply', data, messageId, attachNote, attachmentNames);
       }
 
-      return {
-        text: `Reply sent.\n\n**Message ID:** ${data.id}`,
-        refs: { id: data.id, threadId: data.threadId, messageId },
-      };
+      return replyResult('reply', data, messageId);
     },
 
     replyAll: async (params, account): Promise<HandlerResponse> => {
@@ -692,16 +725,10 @@ export const gmailPatch: ServicePatch = {
         : '';
 
       if (draft || attachmentNames.length > 0) {
-        return {
-          text: `Draft reply-all created.\n\n**Draft ID:** ${data.id}${attachNote}`,
-          refs: { id: data.id, draftId: data.id, messageId, attachments: attachmentNames, isDraft: true },
-        };
+        return replyResult('reply-all', data, messageId, attachNote, attachmentNames);
       }
 
-      return {
-        text: `Reply-all sent.\n\n**Message ID:** ${data.id}`,
-        refs: { id: data.id, threadId: data.threadId, messageId },
-      };
+      return replyResult('reply-all', data, messageId);
     },
   },
 };
