@@ -12,7 +12,7 @@ import { basename } from 'node:path';
 
 import { call, upload } from '../../google/client.js';
 import { resolveWorkspacePath, verifyPathSafety } from '../../executor/workspace.js';
-import { buildMimeMessage, lookupMimeType, type MimeAttachment } from './mime.js';
+import { buildMimeMessage, lookupMimeType, splitAddressList, type MimeAttachment } from './mime.js';
 
 /**
  * Gmail's declared ceiling is 36,700,160 bytes for the ENCODED message. Base64
@@ -170,8 +170,8 @@ function emailOf(address: string): string {
   return (angled ? angled[1] : address).trim().toLowerCase();
 }
 
-const splitAddresses = (list: string): string[] =>
-  list.split(',').map((a) => a.trim()).filter(Boolean);
+/** Quote-aware: a comma inside `"Smith, John" <j@x.com>` does not split the mailbox. */
+const splitAddresses = (list: string): string[] => splitAddressList(list);
 
 /**
  * Enforce To > Cc > Bcc precedence and drop excluded/duplicate addresses.
@@ -209,6 +209,11 @@ function quotePlain(o: OriginalMessage): string {
 export interface ReplyOptions {
   messageId: string;
   body: string;
+  /**
+   * Replaces the computed To recipients. On reply-all, the computed To
+   * recipients move to Cc, so nobody on the thread is dropped.
+   */
+  to?: string;
   cc?: string;
   html?: boolean;
   attachments?: string[];
@@ -241,6 +246,16 @@ export async function replyMail(account: string, opts: ReplyOptions): Promise<Re
     } else {
       // Everyone else on the thread moves to Cc; the sender stays in To.
       cc = [...splitAddresses(original.to), ...splitAddresses(original.cc), ...cc];
+    }
+  }
+
+  // An explicit `to` wins. A plain reply drops the computed To. A reply-all
+  // keeps the computed To recipients, in Cc.
+  if (opts.to) {
+    const explicit = splitAddresses(opts.to);
+    if (explicit.length) {
+      if (opts.all) cc = [...to, ...cc];
+      to = explicit;
     }
   }
 

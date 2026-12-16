@@ -237,3 +237,61 @@ describe('an unconfirmed send is not reported as a send', () => {
     expect(data.id).toBe('sent-1');
   });
 });
+
+/**
+ * Regression: a reply to "Dorota Pałubicka" <d.palubicka@gmail.com> failed with
+ * Gmail 400 "Invalid To header". The whole `Name <addr>` went into ONE encoded
+ * word, so the address was hidden. Only the display name may be encoded.
+ */
+describe('replyMail with non-ASCII display names', () => {
+  const POLISH_FROM = '"Dorota Pałubicka" <d.palubicka@gmail.com>';
+  const ENCODED_NAME = `=?UTF-8?B?${Buffer.from('Dorota Pałubicka', 'utf-8').toString('base64')}?=`;
+
+  it('encodes only the display name, keeps the address plain, and keeps threading', async () => {
+    mockCall.mockResolvedValue(originalMessage(POLISH_FROM));
+
+    await replyMail(ACCOUNT, { messageId: 'msg-1', body: 'ack', draft: true });
+
+    const msg = sentMessage();
+    expect(headerLine(msg, 'To')).toBe(`${ENCODED_NAME} <d.palubicka@gmail.com>`);
+    expect(headerLine(msg, 'In-Reply-To')).toBe(ORIGINAL_MESSAGE_ID);
+    expect(headerLine(msg, 'References')).toBe(`<older-1@mail.test.com> ${ORIGINAL_MESSAGE_ID}`);
+    expect(sentMetadata()).toMatchObject({ message: { threadId: ORIGINAL_THREAD } });
+  });
+
+  it('an explicit `to` replaces the computed recipient', async () => {
+    mockCall.mockResolvedValue(originalMessage(POLISH_FROM));
+
+    await replyMail(ACCOUNT, { messageId: 'msg-1', body: 'ack', to: 'other@test.com' });
+
+    const msg = sentMessage();
+    expect(headerLine(msg, 'To')).toBe('other@test.com');
+    expect(msg).not.toContain('d.palubicka@gmail.com');
+    expect(headerLine(msg, 'In-Reply-To')).toBe(ORIGINAL_MESSAGE_ID);
+  });
+
+  it('reply-all encodes each non-ASCII name in To and Cc separately', async () => {
+    const orig = originalMessage(POLISH_FROM);
+    orig.payload.headers = orig.payload.headers.map((h) =>
+      h.name === 'Cc' ? { name: 'Cc', value: 'Łukasz Żółw <lukasz@test.com>, "Smith, John" <john@test.com>' } : h);
+    mockCall.mockResolvedValue(orig);
+
+    await replyMail(ACCOUNT, { messageId: 'msg-1', body: 'ack', all: true });
+
+    const msg = sentMessage();
+    const lukasz = `=?UTF-8?B?${Buffer.from('Łukasz Żółw', 'utf-8').toString('base64')}?=`;
+    expect(headerLine(msg, 'To')).toBe(`${ENCODED_NAME} <d.palubicka@gmail.com>`);
+    expect(headerLine(msg, 'Cc')).toBe(
+      `bob@test.com, ${lukasz} <lukasz@test.com>, "Smith, John" <john@test.com>`);
+  });
+
+  it('reply-all with an explicit `to` keeps the original sender, in Cc', async () => {
+    mockCall.mockResolvedValue(originalMessage(POLISH_FROM));
+
+    await replyMail(ACCOUNT, { messageId: 'msg-1', body: 'ack', all: true, to: 'other@test.com' });
+
+    const msg = sentMessage();
+    expect(headerLine(msg, 'To')).toBe('other@test.com');
+    expect(headerLine(msg, 'Cc')).toContain(`${ENCODED_NAME} <d.palubicka@gmail.com>`);
+  });
+});

@@ -79,9 +79,93 @@ function sanitizeHeader(value: string): string {
  */
 function encodeHeaderValue(value: string): string {
   const clean = sanitizeHeader(value);
-  // eslint-disable-next-line no-control-regex
-  if (!/[^\x00-\x7F]/.test(clean)) return clean;
-  return `=?UTF-8?B?${Buffer.from(clean, 'utf-8').toString('base64')}?=`;
+  if (!hasNonAscii(clean)) return clean;
+  return encodeWords(clean);
+}
+
+// eslint-disable-next-line no-control-regex
+const hasNonAscii = (s: string): boolean => /[^\x00-\x7F]/.test(s);
+
+/**
+ * RFC 2047 B-encoded words. One encoded word may be at most 75 characters, so a
+ * long value is split into several words, each holding at most 45 bytes of UTF-8
+ * (60 base64 chars + 12 for `=?UTF-8?B?` and `?=`). A split never falls inside a
+ * character. A decoder joins adjacent encoded words with no space between them.
+ */
+function encodeWords(text: string): string {
+  const words: string[] = [];
+  let chunk = '';
+  for (const ch of text) {
+    if (Buffer.byteLength(chunk + ch, 'utf-8') > 45) {
+      words.push(chunk);
+      chunk = '';
+    }
+    chunk += ch;
+  }
+  if (chunk) words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, 'utf-8').toString('base64')}?=`).join(' ');
+}
+
+/**
+ * Split an address list on the commas that separate mailboxes.
+ *
+ * A comma inside a quoted display name (`"Smith, John" <j@x.com>`) or inside
+ * angle brackets does not separate mailboxes. A plain `split(',')` cuts such a
+ * mailbox in two.
+ */
+export function splitAddressList(list: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  let angle = false;
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i];
+    if (quoted && ch === '\\' && i + 1 < list.length) {
+      cur += ch + list[++i];
+      continue;
+    }
+    if (ch === '"' && !angle) quoted = !quoted;
+    else if (ch === '<' && !quoted) angle = true;
+    else if (ch === '>' && !quoted) angle = false;
+    if (ch === ',' && !quoted && !angle) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.map((a) => a.trim()).filter(Boolean);
+}
+
+/** RFC 5322 `specials`. A display name with one of these must be quoted. */
+const SPECIALS = /[()<>[\]:;@\\,."]/;
+
+/**
+ * Encode one mailbox for an address header.
+ *
+ * Only the DISPLAY NAME may be an encoded word. The address must stay plain.
+ * Encoding the whole `Name <addr>` as one encoded word hides the address, and
+ * Gmail then rejects the message with 400 "Invalid To header". That happened on
+ * every reply to a sender with a non-ASCII name (for example "Dorota Pałubicka").
+ */
+function encodeMailbox(mailbox: string): string {
+  const m = mailbox.match(/^(.*?)\s*<([^<>]*)>\s*$/);
+  if (!m) return mailbox;                                   // bare address
+  const addr = m[2].trim();
+  let name = m[1].trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+    name = name.slice(1, -1).replace(/\\(.)/g, '$1');
+  }
+  if (!name) return `<${addr}>`;
+  if (hasNonAscii(name)) return `${encodeWords(name)} <${addr}>`;
+  if (SPECIALS.test(name)) return `"${name.replace(/(["\\])/g, '\\$1')}" <${addr}>`;
+  return `${name} <${addr}>`;
+}
+
+/** Encode an address-list header value (From, To, Cc, Bcc), one mailbox at a time. */
+export function encodeAddressList(value: string): string {
+  return splitAddressList(sanitizeHeader(value)).map(encodeMailbox).join(', ');
 }
 
 /** Wrap base64 at 76 chars, as RFC 2045 requires. */
@@ -139,10 +223,16 @@ export function buildMimeMessage(msg: MimeMessage): Buffer {
     if (value) headers.push(`${name}: ${encodeHeaderValue(value)}`);
   };
 
-  add('From', msg.from);
-  add('To', msg.to);
-  add('Cc', msg.cc);
-  add('Bcc', msg.bcc);
+  // Address headers encode per mailbox: only a display name may be an encoded word.
+  const addAddresses = (name: string, value?: string) => {
+    const encoded = value ? encodeAddressList(value) : '';
+    if (encoded) headers.push(`${name}: ${encoded}`);
+  };
+
+  addAddresses('From', msg.from);
+  addAddresses('To', msg.to);
+  addAddresses('Cc', msg.cc);
+  addAddresses('Bcc', msg.bcc);
   add('Subject', msg.subject);
   // Message-ID / References must NOT be RFC-2047 encoded — they are addr-spec
   // tokens, not display text. Sanitize only.
